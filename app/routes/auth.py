@@ -171,8 +171,6 @@ async def register(
                 created_at=user.created_at,
                 last_login_at=user.last_login_at,
                 auth_provider=getattr(user, 'auth_provider', 'email'),
-                user_number=user.user_number,
-                milestone_badge=user.milestone_badge,
             ),
             message=message,
             verification_email_sent=email_sent,
@@ -244,14 +242,12 @@ async def google_auth(
         if pending_count > 0:
             print(f"[AUTH] Processed {pending_count} pending invitation(s) for {user.email}")
         
-        # Send welcome email with early-adopter badge (skip for superusers/admins)
+        # Send the welcome email (skip for superusers/admins)
         if user.user_number and not getattr(user, 'is_superuser', False):
             try:
                 sent = await send_welcome_email(
                     email=user.email,
                     name=user.name,
-                    user_number=user.user_number,
-                    milestone_badge=user.milestone_badge,
                 )
                 if sent:
                     from sqlalchemy import update
@@ -354,14 +350,12 @@ async def github_auth(
         if pending_count > 0:
             print(f"[AUTH] Processed {pending_count} pending invitation(s) for {user.email}")
 
-        # Send welcome email with early-adopter badge (skip for superusers/admins)
+        # Send the welcome email (skip for superusers/admins)
         if user.user_number and not getattr(user, 'is_superuser', False):
             try:
                 sent = await send_welcome_email(
                     email=user.email,
                     name=user.name,
-                    user_number=user.user_number,
-                    milestone_badge=user.milestone_badge,
                 )
                 if sent:
                     from sqlalchemy import update
@@ -609,8 +603,6 @@ async def get_me(
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         auth_provider=getattr(user, 'auth_provider', 'email'),
-        user_number=user.user_number,
-        milestone_badge=user.milestone_badge,
     )
 
 
@@ -637,8 +629,6 @@ async def update_me(
         created_at=updated.created_at,
         last_login_at=updated.last_login_at,
         auth_provider=getattr(updated, 'auth_provider', 'email'),
-        user_number=updated.user_number,
-        milestone_badge=updated.milestone_badge,
     )
 
 
@@ -740,14 +730,12 @@ async def verify_email(
             detail="Invalid or expired verification token"
         )
     
-    # Send welcome email now that the address is confirmed (skip for superusers/admins)
+    # Send the welcome email now that the address is confirmed (skip for superusers/admins)
     if user.user_number and not getattr(user, 'is_superuser', False):
         try:
             sent = await send_welcome_email(
                 email=user.email,
                 name=user.name,
-                user_number=user.user_number,
-                milestone_badge=user.milestone_badge,
             )
             if sent:
                 from sqlalchemy import update

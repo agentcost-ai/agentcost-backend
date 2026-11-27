@@ -644,6 +644,34 @@ class DocsFeedback(Base):
         return f"<DocsFeedback {self.page} helpful={self.helpful}>"
 
 
+class PriceWatch(Base):
+    """A public subscription to price and retirement changes for a few models.
+
+    Double opt-in: a request only sets ``pending_models`` and a one-time
+    ``confirm_token``; nothing is watched, and no digest is sent, until the
+    address owner confirms. ``token`` is the stable manage/unsubscribe token
+    every digest links to. ``snapshot`` holds the last rates and retirement
+    date the subscriber was told about, per model, so each change is sent once.
+    """
+
+    __tablename__ = "price_watches"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    email = Column(String(320), nullable=False, unique=True)
+    models = Column(JSON, nullable=False, default=list)
+    pending_models = Column(JSON, nullable=True)
+    token = Column(String(64), nullable=False, unique=True)
+    confirm_token = Column(String(64), nullable=True, unique=True)
+    confirm_sent_at = Column(DateTime(timezone=True), nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    snapshot = Column(JSON, nullable=True)
+    last_notified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self):
+        return f"<PriceWatch {len(self.models or [])} models confirmed={self.confirmed_at is not None}>"
+
+
 class InputPatternCache(Base):
     """
     Stores hashed input patterns for caching opportunity detection.

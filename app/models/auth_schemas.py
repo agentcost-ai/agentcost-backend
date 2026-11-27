@@ -89,8 +89,8 @@ class UserResponse(BaseModel):
     created_at: datetime
     last_login_at: Optional[datetime] = None
     auth_provider: str = "email"
-    user_number: Optional[int] = None
-    milestone_badge: Optional[str] = None
+    # user_number and milestone_badge are deliberately absent: signup order
+    # is visible to admins only (routes/admin/users.py), never to the user.
     
     model_config = ConfigDict(from_attributes=True)
 

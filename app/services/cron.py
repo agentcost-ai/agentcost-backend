@@ -203,6 +203,13 @@ async def sync_pricing_if_due(db: AsyncSession) -> bool:
         await pricing_service.close()
 
 
+async def price_watch_digest(db: AsyncSession) -> int:
+    """Email subscribers whose watched models changed price or retirement date."""
+    from .price_watch_service import run_price_watch_digest
+
+    return await run_price_watch_digest(db)
+
+
 async def cron_loop():
     """
     Background task that runs periodic jobs.
@@ -214,7 +221,9 @@ async def cron_loop():
         while True:
             # Each job gets its own session and its own error boundary, so one
             # failing job cannot stop the others from running.
-            for job in (purge_expired_soft_deletes, sync_pricing_if_due):
+            # The digest runs after the sync so a fresh price goes out the
+            # same hour; it only emails when something actually changed.
+            for job in (purge_expired_soft_deletes, sync_pricing_if_due, price_watch_digest):
                 try:
                     async for db in get_db_session():
                         await job(db)

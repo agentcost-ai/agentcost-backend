@@ -1041,6 +1041,34 @@ class DocsFeedbackCreate(BaseModel):
     helpful: bool
 
 
+class PriceWatchRequest(BaseModel):
+    """Ask to be emailed when these models change price or get a retirement date."""
+
+    email: EmailStr
+    models: list[str] = Field(..., min_length=1, max_length=20)
+
+    @field_validator("models")
+    @classmethod
+    def _clean_models(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for name in value:
+            name = name.strip()
+            if not name or len(name) > 255:
+                raise ValueError("Each model name must be 1-255 characters.")
+            if name not in cleaned:
+                cleaned.append(name)
+        return cleaned
+
+
+class PriceWatchToken(BaseModel):
+    token: str = Field(..., min_length=20, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
+
+
+class PriceWatchConfirmed(BaseModel):
+    email: str
+    models: list[str]
+
+
 class DocsFeedbackPageSummary(BaseModel):
     page: str
     helpful: int

@@ -21,6 +21,8 @@ from .email_templates import (
     get_welcome_email_html,
     get_account_deletion_email_html,
     get_budget_alert_email_html,
+    get_price_watch_confirm_email_html,
+    get_price_watch_digest_email_html,
 )
 
 settings = get_settings()
@@ -183,21 +185,14 @@ async def send_feedback_update_email(
 async def send_welcome_email(
     email: str,
     name: Optional[str] = None,
-    user_number: int = 0,
-    milestone_badge: Optional[str] = None,
 ) -> bool:
-    """Send welcome email with early-adopter badge to a new user."""
-    dashboard_link = FRONTEND_URL
-    html = get_welcome_email_html(
-        name=name,
-        user_number=user_number,
-        milestone_badge=milestone_badge,
-        dashboard_link=dashboard_link,
-    )
-    subject = "Welcome to AgentCost"
-    if milestone_badge:
-        subject = f"Welcome to AgentCost — You're #{user_number}!"
-    return await _send_async(email, subject, html)
+    """Send the welcome email to a new user.
+
+    It never mentions signup order: the user number and early-adopter badge
+    are visible to admins only.
+    """
+    html = get_welcome_email_html(name=name, dashboard_link=FRONTEND_URL)
+    return await _send_async(email, "Welcome to AgentCost", html)
 
 
 async def send_account_deletion_email(
@@ -266,6 +261,27 @@ async def send_budget_alert_email(
         currency=currency,
     )
     return await _send_async(email, subject, html)
+
+
+async def send_price_watch_confirm_email(email: str, *, models: list[str], confirm_token: str) -> bool:
+    """Double opt-in for model price alerts."""
+    link = f"{FRONTEND_URL}/alerts/confirm?token={confirm_token}"
+    html = get_price_watch_confirm_email_html(models=models, confirm_link=link)
+    return await _send_async(email, "Confirm your AgentCost model alerts", html)
+
+
+async def send_price_watch_digest_email(email: str, *, changes: list[dict], token: str) -> bool:
+    """The models a subscriber watches changed price or got a retirement date."""
+    names = sorted({c["model"] for c in changes})
+    subject = (
+        f"{names[0]} changed" if len(names) == 1 else f"{len(names)} of your models changed"
+    )
+    html = get_price_watch_digest_email_html(
+        changes=changes,
+        manage_link=f"{FRONTEND_URL}/docs/models",
+        unsubscribe_link=f"{FRONTEND_URL}/alerts/unsubscribe?token={token}",
+    )
+    return await _send_async(email, f"[AgentCost] {subject}", html)
 
 
 def send_admin_email(to: str, subject: str, body: str) -> bool:
