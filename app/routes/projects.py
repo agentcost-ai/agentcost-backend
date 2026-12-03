@@ -269,6 +269,7 @@ async def get_project_budget(
         period_key=evaluation.get("period_key"),
         budget_currency=evaluation.get("currency") or "USD",
         fx_rate=float(evaluation.get("fx_rate") or 1.0),
+        budget_fallback_model=project.budget_fallback_model,
     )
 
 
@@ -440,6 +441,10 @@ async def update_project_budget(
     project.budget_enforcement_mode = request.budget_enforcement_mode
     project.budget_alert_thresholds = request.budget_alert_thresholds
     project.budget_currency = request.budget_currency
+    # Only when sent: an older client that does not know the field must not
+    # clear a fallback someone set.
+    if "budget_fallback_model" in request.model_fields_set:
+        project.budget_fallback_model = (request.budget_fallback_model or "").strip() or None
     await db.flush()
 
     budget_service = BudgetService(db)
@@ -458,6 +463,7 @@ async def update_project_budget(
         period_key=evaluation.get("period_key"),
         budget_currency=evaluation.get("currency") or "USD",
         fx_rate=float(evaluation.get("fx_rate") or 1.0),
+        budget_fallback_model=project.budget_fallback_model,
     )
 
 

@@ -194,7 +194,7 @@ Everything else is optional.
 | Idempotency | Optional `event_id`, unique per project. A replay returns 200 with `events_duplicate` incremented and stores nothing. |
 | Outcome-only batches | `events` may be empty or omitted when `outcomes` is present. Outcomes upsert on `trace_id`; last write wins. |
 | Session names | Optional `sessions: [{session_id, name}]`, also allowed on its own. Upserts on `session_id`; last write wins. Returned as `name` wherever a session or run is listed. Sent only by clients that opted in, since a chat title summarises what was asked. |
-| Backpressure | 429 when a project's monthly budget hard cap is reached |
+| Budget hard cap | Never refuses usage. The cap is enforced by the SDKs before the call (docs/RUNTIME_LIMITS.md); ingest records everything. |
 
 ---
 
@@ -606,7 +606,7 @@ Stated plainly, because they are easier to design around than to discover.
 | **At-most-once delivery** | Telemetry buffers in memory only. A hard process kill loses it. No durable spool yet. |
 | **Latency is not always known** | A call read from a coding agent session log has no latency. It is stored as 0 and left out of every latency average and percentile; an average of 0 means none of the calls in the window carried one. |
 | **Analytics read raw events** | A daily rollup table exists in the schema but is not yet populated; queries scan the events table. Fine into the low millions of rows, not beyond. |
-| **Budget cap blocks ingest, not spend** | Hitting the hard cap returns 429 on *telemetry*. AgentCost is not in the inference path and cannot stop the underlying calls. Enforcement has to live somewhere that is. |
+| **Limits are enforced by the SDKs, not the server** | AgentCost is not in the inference path. Guardrails and the budget cap are applied by the Python and TypeScript SDKs and the coding-agent gate, from a policy each holds in memory (docs/RUNTIME_LIMITS.md). A process that does not run the SDK, or runs one older than 0.4.0 / 0.2.0, is not limited; the server always records what it reports. |
 | **No OTLP export** | Prometheus and webhooks are supported; OpenTelemetry traces are not exported yet. OTLP is accepted on the way in (logs from Claude Code and Codex), not emitted. |
 | **Structured-output workloads are not rehomed** | The catalogue has no per-model JSON-mode flag, so a workload known to require structured output gets no downgrade suggestions. |
 | **One-hour cache writes need a hint** | The catalogue carries only the five-minute cache-write rate. One-hour writes are priced at 2x input when the event says how many there were (`metadata.cache_write_1h_tokens`, sent by the coding-agent collector) or, failing that, when the client-reported cost is closer to the one-hour reading (Claude Code over OTLP). An event with neither is priced at the five-minute rate. |

@@ -38,6 +38,48 @@ def _dimension(metadata: Optional[dict], key: str) -> Optional[str]:
 _BILLING_MODES = ("api", "subscription")
 
 
+_DECISION_RULES = {"paused", "model", "budget", "run_cost", "tool", "read_only", "tool_calls"}
+_DECISION_ACTIONS = {"blocked", "downgraded", "warned", "observed"}
+
+
+def _limit_decision(event: EventCreate, timestamp: datetime) -> Optional[dict]:
+    """The runtime-limit decision an SDK attached to an event, as LimitDecision
+    fields, or None. Malformed decisions are ignored, never an ingest error."""
+    raw = (event.metadata or {}).get("limit_decision")
+    if not isinstance(raw, dict):
+        return None
+    action = raw.get("action")
+    if action not in _DECISION_ACTIONS:
+        return None
+    rule = raw.get("rule") if raw.get("rule") in _DECISION_RULES else "other"
+
+    def text(key: str, limit: int = 255) -> Optional[str]:
+        value = raw.get(key)
+        return str(value)[:limit] if value not in (None, "") else None
+
+    try:
+        avoided = max(float(raw.get("cost_avoided_usd") or 0.0), 0.0)
+    except (TypeError, ValueError):
+        avoided = 0.0
+    standalone = bool(raw.get("standalone"))
+    return {
+        "event_id": event.event_id,
+        "agent_name": (event.agent_name or "default")[:255],
+        "rule": rule,
+        "action": action,
+        # A standalone record (a refused call, a tool decision) carries a
+        # placeholder model; only a real call's model is worth keeping.
+        "model": text("model") or (None if standalone else event.model),
+        "standalone": standalone,
+        "fallback_model": text("fallback_model"),
+        "tool_name": text("tool_name") or event.tool_name,
+        "trace_id": event.trace_id,
+        "cost_avoided_usd": avoided if action in ("blocked", "downgraded") else 0.0,
+        "detail": text("detail", 500),
+        "timestamp": timestamp,
+    }
+
+
 def _billing(metadata: Optional[dict]) -> Optional[str]:
     """How the call is paid for, when the client stated it in a known form."""
     value = _dimension(metadata, "billing")
@@ -98,6 +140,8 @@ class PreparedBatch:
     total_cost: float = 0.0
     # The part of total_cost that is metered spend -- what a budget counts.
     metered_cost: float = 0.0
+    # Runtime-limit decisions carried in the batch (LimitDecision fields).
+    decisions: List[dict] = field(default_factory=list)
     # Events skipped because their event_id was already stored. Reported back
     # so a client can tell "your retry was a no-op" from "your event vanished".
     duplicates: int = 0
@@ -155,6 +199,7 @@ class EventService:
                 seen_ids = {row[0] for row in existing_ids}
 
             ingested_at = datetime.now(timezone.utc)
+            decisions: List[dict] = []
 
             for event_data in events:
                 if event_data.event_id:
@@ -174,6 +219,17 @@ class EventService:
                     timestamp = timestamp.astimezone(timezone.utc)
                 if timestamp > ingested_at:
                     timestamp = ingested_at
+
+                # A call the SDK refused never reached the provider: it is a
+                # decision, not usage, and must not count as a call anywhere.
+                decision = _limit_decision(event_data, timestamp)
+                if decision is not None:
+                    standalone = decision.pop("standalone")
+                    decisions.append(decision)
+                    # A refused call, or a decision about a tool, made no
+                    # provider call of its own: nothing to record as usage.
+                    if standalone or decision["action"] == "blocked":
+                        continue
 
                 # Always derived, never trusted: the client's total_tokens is
                 # optional and has been seen to disagree with its own counts.
@@ -256,6 +312,7 @@ class EventService:
             total_cost=round(total_cost, _COST_PRECISION),
             metered_cost=_metered_cost(db_events),
             duplicates=duplicates,
+            decisions=decisions,
         )
 
     async def persist_events_batch(self, prepared: PreparedBatch) -> int:
@@ -594,8 +651,10 @@ class ProjectService:
 
         from ..models.db_models import (
             AgentGuardrail,
+            AgentToolInventory,
             BudgetThresholdAlert,
             DailyAggregate,
+            LimitDecision,
             Event,
             InputPatternCache,
             Notification,
@@ -618,6 +677,8 @@ class ProjectService:
             ProjectBaseline,
             InputPatternCache,
             AgentGuardrail,
+            AgentToolInventory,
+            LimitDecision,
             ToolAccessTag,
             BudgetThresholdAlert,
             Notification,

@@ -631,6 +631,13 @@ class ProjectBudgetState(BaseModel):
     period_key: Optional[str] = None
     period_ends_at: str
     as_of: str
+    # USD figures, the unit SDK cost estimates are in, so an enforcement point
+    # need not convert currencies itself.
+    budget_usd: Optional[float] = None
+    spend_mtd_usd: float = 0.0
+    # With a hard cap: the model calls switch to once the budget is spent.
+    # None = calls are refused.
+    fallback_model: Optional[str] = None
 
 
 class CacheAnalytics(BaseModel):
@@ -666,6 +673,9 @@ class ProjectBudgetUpdate(BaseModel):
     budget_enforcement_mode: Literal["off", "warn", "hard_cap"] = "warn"
     budget_alert_thresholds: List[float] = Field(default_factory=lambda: [50.0, 80.0, 100.0])
     budget_currency: SupportedCurrency = "USD"
+    # With a hard cap: switch calls to this model once the budget is spent,
+    # instead of refusing them. Omitted keeps the stored value; null clears it.
+    budget_fallback_model: Optional[str] = Field(None, max_length=255)
 
     @field_validator("budget_alert_thresholds")
     @classmethod
@@ -700,6 +710,7 @@ class ProjectBudgetResponse(BaseModel):
     period_key: str
     budget_currency: SupportedCurrency = "USD"
     fx_rate: float = 1.0
+    budget_fallback_model: Optional[str] = None
 
 
 class NotificationResponse(BaseModel):
@@ -872,6 +883,9 @@ class FeedbackEventResponse(BaseModel):
 # measures whether an agent stayed inside its declared tool boundary.
 
 
+LimitMode = Literal["observe", "warn", "block", "downgrade"]
+
+
 class GuardrailUpsert(BaseModel):
     """Create or replace the guardrail for one agent."""
 
@@ -885,6 +899,18 @@ class GuardrailUpsert(BaseModel):
     max_tool_calls_per_run: Optional[int] = Field(None, ge=1, le=100_000)
     max_cost_per_run_usd: Optional[float] = Field(None, gt=0, le=1_000_000)
     enabled: bool = True
+    # What an SDK does before a call that breaks this guardrail. None keeps the
+    # stored mode (a new guardrail starts as observe), so a client that does
+    # not know about modes never resets one.
+    mode: Optional[LimitMode] = None
+    # The model a "downgrade" guardrail switches to. Required for downgrade.
+    fallback_model: Optional[str] = Field(None, min_length=1, max_length=255)
+
+    @model_validator(mode="after")
+    def _downgrade_needs_a_model(self) -> "GuardrailUpsert":
+        if self.mode == "downgrade" and not self.fallback_model:
+            raise ValueError("mode 'downgrade' needs fallback_model")
+        return self
 
     @field_validator("allowed_tools", "allowed_models")
     @classmethod
@@ -908,6 +934,8 @@ class GuardrailResponse(BaseModel):
     max_tool_calls_per_run: Optional[int] = None
     max_cost_per_run_usd: Optional[float] = None
     enabled: bool
+    mode: str = "observe"
+    fallback_model: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime]
 
@@ -922,6 +950,57 @@ class EnforcementPolicy(BaseModel):
     tool_tags: Dict[str, str]
     budget: ProjectBudgetState
     as_of: str
+    # Changes whenever anything an enforcement point acts on changes; lets a
+    # client tell a new policy from a refreshed one.
+    version: str = ""
+    # Agents refused outright, whatever their guardrail says.
+    paused_agents: List[str] = Field(default_factory=list)
+    # What a client does when it holds no current policy: open | closed.
+    fail_mode: str = "open"
+    # USD per 1,000 tokens for the models the project uses and its rules
+    # name: input, output, cached_input (null = billed at input).
+    prices: Dict[str, Dict[str, Optional[float]]] = Field(default_factory=dict)
+
+
+class LimitsSettings(BaseModel):
+    """Project-wide runtime-limit settings."""
+
+    fail_mode: Literal["open", "closed"] = "open"
+    paused_agents: List[str] = Field(default_factory=list)
+
+
+class ToolInventoryReport(BaseModel):
+    """Tool names an agent can call, as the SDK saw them in a request's
+    ``tools`` parameter. Names only."""
+
+    agent_name: str = Field(..., min_length=1, max_length=255)
+    tools: List[str] = Field(..., max_length=500)
+
+    @field_validator("tools")
+    @classmethod
+    def _clean(cls, v: List[str]) -> List[str]:
+        return list(dict.fromkeys(t.strip()[:255] for t in v if t and t.strip()))
+
+
+class LimitDecisionStat(BaseModel):
+    agent_name: str
+    rule: str
+    action: str
+    count: int
+    cost_avoided_usd: float
+    last_seen: Optional[datetime] = None
+
+
+class LimitDecisionSummary(BaseModel):
+    """What the runtime limits did in a window: calls refused, switched,
+    warned about and observed, and the spend the first two avoided."""
+
+    blocked: int = 0
+    downgraded: int = 0
+    warned: int = 0
+    observed: int = 0
+    cost_avoided_usd: float = 0.0
+    by_rule: List[LimitDecisionStat] = Field(default_factory=list)
 
 
 class ToolAccessTagUpsert(BaseModel):
@@ -1016,6 +1095,14 @@ class AgentCompliance(BaseModel):
     # Read-only agents calling tools with no read/write tag: reported, never
     # silently counted as either compliant or breaching.
     unknown_access_tools: List[str] = Field(default_factory=list)
+    # Runtime limits: what the SDK does before a breaching call, and whether
+    # the agent is paused.
+    mode: str = "observe"
+    fallback_model: Optional[str] = None
+    paused: bool = False
+    # Tools the SDK saw the agent offer the model, whether or not they have
+    # run yet: the full list a guardrail can permit or refuse.
+    known_tools: List[str] = Field(default_factory=list)
 
 
 class GuardrailComplianceResponse(BaseModel):

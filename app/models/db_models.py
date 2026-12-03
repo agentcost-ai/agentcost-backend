@@ -46,6 +46,16 @@ class Project(Base):
     webhook_url = Column(String(2048), nullable=True)
     webhook_secret = Column(String(128), nullable=True)
 
+    # Runtime limits (docs/RUNTIME_LIMITS.md). Agents whose calls the SDK
+    # refuses outright, whatever their guardrail says: the kill switch.
+    paused_agents = Column(JSON, nullable=True)
+    # What an SDK does when it cannot get a current policy: "open" allows the
+    # call, "closed" refuses it.
+    limits_fail_mode = Column(String(10), nullable=False, default="open")
+    # With a hard cap: switch calls to this model once the budget is spent,
+    # instead of refusing them. NULL = refuse.
+    budget_fallback_model = Column(String(255), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
@@ -538,6 +548,60 @@ class SessionName(Base):
     )
 
 
+class LimitDecision(Base):
+    """One decision an SDK took before a call or a tool, against the project's
+    runtime limits. A call it refused never reached the provider, so it is
+    recorded here and not as an Event; a call it let through, switched or
+    warned about is an Event as usual, plus a row here."""
+
+    __tablename__ = "limit_decisions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    project_id = Column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    # The SDK's id for the event the decision travelled in, for dedup on retry.
+    event_id = Column(String(64), nullable=True)
+    agent_name = Column(String(255), nullable=False)
+    # paused | model | budget | run_cost | tool | read_only | tool_calls
+    rule = Column(String(20), nullable=False)
+    # blocked | downgraded | warned | observed
+    action = Column(String(20), nullable=False)
+    model = Column(String(255), nullable=True)
+    fallback_model = Column(String(255), nullable=True)
+    tool_name = Column(String(255), nullable=True)
+    trace_id = Column(String(64), nullable=True)
+    # What the refused or switched call would have cost, estimated by the SDK
+    # before it ran. Zero for observed and warned calls, which did run.
+    cost_avoided_usd = Column(Float, nullable=False, default=0.0)
+    detail = Column(String(500), nullable=True)
+    timestamp = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_limit_decisions_project_time", "project_id", "timestamp"),
+        Index("idx_limit_decisions_event", "project_id", "event_id"),
+    )
+
+
+class AgentToolInventory(Base):
+    """Tools an agent can call, reported by the SDK from the ``tools`` it sends
+    the provider, before any of them has run. Names only: never a schema or
+    a description."""
+
+    __tablename__ = "agent_tool_inventory"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    project_id = Column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    agent_name = Column(String(255), nullable=False)
+    tool_name = Column(String(255), nullable=False)
+    first_seen = Column(DateTime(timezone=True), nullable=False)
+    last_seen = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "agent_name", "tool_name", name="uq_tool_inventory"),
+        Index("idx_tool_inventory_project", "project_id"),
+    )
+
+
 class TraceOutcome(Base):
     """How one run ended. Separate from events: an outcome belongs to the run,
     not to any single call in it."""
@@ -586,6 +650,12 @@ class AgentGuardrail(Base):
     max_tool_calls_per_run = Column(Integer, nullable=True)
     max_cost_per_run_usd = Column(Float, nullable=True)
     enabled = Column(Boolean, nullable=False, default=True)
+    # What an SDK does, before the call, when the call breaks this guardrail:
+    # observe (record only), warn, block, or downgrade (call fallback_model
+    # instead). Existing rules start as observe, so upgrading the SDK never
+    # starts refusing calls nobody asked it to refuse.
+    mode = Column(String(20), nullable=False, default="observe")
+    fallback_model = Column(String(255), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

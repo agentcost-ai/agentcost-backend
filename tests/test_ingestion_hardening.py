@@ -179,10 +179,15 @@ def test_batch_request_reports_received_count():
 # ───────────────── budget enforcement uses the stored cost ─────────────────
 
 
-async def test_hard_cap_blocks_on_server_cost_when_client_reports_zero(
+async def test_hard_cap_is_judged_on_server_cost_when_client_reports_zero(
     client, test_session, test_project
 ):
-    """A client reporting cost 0 used to walk straight through a hard cap."""
+    """A client reporting cost 0 must not hide spend from a hard cap.
+
+    Ingest always records (the cap is enforced in the SDK, before the call);
+    what matters is that the stored cost, and so the budget state SDKs enforce
+    from, is the server's price rather than the client's zero.
+    """
     await _seed_pricing(test_session, "priced-model", input_price=10.0, output_price=10.0)
 
     test_project.monthly_budget_usd = 1.0
@@ -201,9 +206,11 @@ async def test_hard_cap_blocks_on_server_cost_when_client_reports_zero(
         },
     )
 
-    assert response.status_code == 429, response.text
+    assert response.status_code == 200, response.text
     stored = (await test_session.execute(select(Event))).scalars().all()
-    assert stored == []
+    assert [round(e.cost, 2) for e in stored] == [20.0]
+    state = (await client.get(f"/v1/projects/{test_project.id}/budget-state")).json()
+    assert state["exhausted"] is True
 
 
 async def test_hard_cap_does_not_block_on_inflated_client_cost(

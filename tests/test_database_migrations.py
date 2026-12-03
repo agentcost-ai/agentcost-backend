@@ -409,3 +409,47 @@ async def test_changing_the_models_invalidates_the_bootstrap_cache():
         db_module._DESIRED_COLUMNS = original_desired
         db_module.engine = original
         await engine.dispose()
+
+
+async def test_coding_agent_guardrails_keep_enforcing_when_modes_arrive():
+    """Before modes, --enforce refused every breach; the upgrade must not
+    turn those guardrails into observe-only."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "CREATE TABLE agent_guardrails ("
+                " id VARCHAR(36) PRIMARY KEY,"
+                " project_id VARCHAR(36) NOT NULL,"
+                " agent_name VARCHAR(255) NOT NULL)"
+            ))
+            for index, name in enumerate(
+                ["claude-code", "claude-code/Plan", "codex", "research-agent", "codex-helper"]
+            ):
+                await conn.execute(text(
+                    "INSERT INTO agent_guardrails (id, project_id, agent_name) "
+                    f"VALUES ('{index}', 'p', '{name}')"
+                ))
+
+            await _apply_column_migrations(conn)
+
+            rows = dict((await conn.execute(
+                text("SELECT agent_name, mode FROM agent_guardrails")
+            )).all())
+    finally:
+        await engine.dispose()
+
+    assert rows == {
+        "claude-code": "block",
+        "claude-code/Plan": "block",
+        "codex": "block",
+        "research-agent": "observe",
+        "codex-helper": "observe",
+    }

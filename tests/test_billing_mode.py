@@ -82,9 +82,12 @@ async def test_subscription_usage_never_touches_the_budget(client, test_project,
     assert state["spend_mtd"] == 0.0
     assert state["exhausted"] is False
 
-    # Metered spend in the same project is still capped.
+    # Metered spend in the same project still exhausts the cap. Ingest records
+    # it either way; the SDK enforces the cap before the next call.
     over = await _ingest(client, test_project, _event(metadata={"billing": "api"}, cost=5.0))
-    assert over.status_code == 429
+    assert over.status_code == 200
+    state = (await client.get(f"/v1/projects/{test_project.id}/budget-state")).json()
+    assert state["exhausted"] is True
 
 
 async def test_mixed_batch_is_judged_on_its_metered_part(client, test_project, test_session):

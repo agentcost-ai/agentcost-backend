@@ -206,6 +206,9 @@ _DESIRED_COLUMNS = {
         "allowed_models":         {"type": "JSON"},
         "max_tool_calls_per_run": {"type": "INTEGER"},
         "max_cost_per_run_usd":   {"type": "FLOAT"},
+        # Runtime limits: existing rules become observe-only, never blocking.
+        "mode":           {"type": "VARCHAR(20)", "default": "'observe'", "nullable": False},
+        "fallback_model": {"type": "VARCHAR(255)"},
     },
     "projects": {
         "monthly_budget_usd": {"type": "FLOAT"},
@@ -223,6 +226,10 @@ _DESIRED_COLUMNS = {
             "default": "'USD'",
             "nullable": False,
         },
+        # Runtime limits.
+        "paused_agents":         {"type": "JSON"},
+        "limits_fail_mode":      {"type": "VARCHAR(10)", "default": "'open'", "nullable": False},
+        "budget_fallback_model": {"type": "VARCHAR(255)"},
     },
     "events": {
         # Track where the cost figure came from (database / defaults / client-sdk)
@@ -470,8 +477,26 @@ async def _apply_column_migrations(conn):
         added = {(table, column) for table, column, _spec in missing}
         if ("events", "user_id") in added or ("events", "session_id") in added:
             await _backfill_dimensions(conn)
+        if ("agent_guardrails", "mode") in added:
+            await _backfill_coding_agent_modes(conn)
 
     return applied
+
+
+async def _backfill_coding_agent_modes(conn) -> None:
+    """Keep Claude Code and Codex guardrails enforcing once modes exist.
+
+    Before modes, the coding-agent gate refused every breach on a machine
+    connected with --enforce. New guardrails start in observe; carrying that
+    default over to these would quietly switch their enforcement off.
+    """
+    result = await conn.execute(text(
+        "UPDATE agent_guardrails SET mode = 'block' "
+        "WHERE agent_name IN ('claude-code', 'codex') "
+        "OR agent_name LIKE 'claude-code/%' OR agent_name LIKE 'codex/%'"
+    ))
+    if result.rowcount:
+        logger.info("Kept %s coding-agent guardrail(s) enforcing", result.rowcount)
 
 
 async def _backfill_dimensions(conn) -> None:

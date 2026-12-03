@@ -173,6 +173,7 @@ class BudgetService:
         threshold alerts.
         """
         evaluation = await self.evaluate(project, additional_cost=0.0, hot_path=True)
+        fx_rate = float(evaluation.get("fx_rate") or 1.0)
 
         budget = evaluation.get("budget")
         spend = evaluation.get("current_spend") or 0.0
@@ -204,6 +205,12 @@ class BudgetService:
             "period_key": evaluation.get("period_key"),
             "period_ends_at": period_end.isoformat(),
             "as_of": now.isoformat(),
+            # USD, the unit an SDK estimates a call's cost in.
+            "budget_usd": (
+                round(budget / fx_rate, 6) if budget is not None and fx_rate else None
+            ),
+            "spend_mtd_usd": round(float(evaluation.get("current_spend_usd") or 0.0), 6),
+            "fallback_model": getattr(project, "budget_fallback_model", None),
         }
 
     async def _existing_thresholds(self, project_id: str, period_key: str) -> set[float]:

@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ..config import get_settings
+from . import slack_format
 
 logger = logging.getLogger(__name__)
 
@@ -106,15 +107,17 @@ async def deliver(
         logger.warning("Webhook to %s refused: %s", url, blocked)
         return DeliveryResult(delivered=False, error=blocked)
 
-    body = json.dumps(
-        {
+    # A Slack incoming webhook takes a message, not our event: it answers
+    # 400 to anything without text or blocks.
+    if slack_format.is_slack_webhook(url):
+        envelope: dict[str, Any] = slack_format.slack_message(event_type, payload)
+    else:
+        envelope = {
             "event": event_type,
             "sent_at": datetime.now(timezone.utc).isoformat(),
             "data": payload,
-        },
-        separators=(",", ":"),
-        default=str,
-    )
+        }
+    body = json.dumps(envelope, separators=(",", ":"), default=str)
 
     timestamp = str(int(datetime.now(timezone.utc).timestamp()))
     headers = {

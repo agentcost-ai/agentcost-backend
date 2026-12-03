@@ -136,17 +136,10 @@ async def ingest_events_batch(
             # Fail open: a broken budget check must not cost the user telemetry.
             logger.warning("Budget evaluation failed for project %s: %s", project.id, exc)
 
-    # Deliberate check-then-act: concurrent batches can overshoot a hard cap by
-    # roughly the value of what is in flight, which is cheaper than serializing
-    # every ingest on the project row.
-    if budget_eval and budget_eval.get("should_block"):
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                "Monthly budget hard cap reached. Increase your budget or switch "
-                "budget mode to 'warn' to continue ingesting events."
-            ),
-        )
+    # A hard cap is enforced where the money is spent -- in the SDK, before
+    # the call (see docs/RUNTIME_LIMITS.md) -- never here. Refusing usage that
+    # has already happened only blinded the dashboard while the agent kept
+    # spending, so ingest always records.
 
     try:
         count = await event_service.persist_events_batch(prepared)
@@ -160,6 +153,17 @@ async def ingest_events_batch(
         await GuardrailService(db).alert_breaches(project, prepared.rows)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Guardrail breach alerting failed for project %s: %s", project.id, exc)
+
+    # Runtime-limit decisions the SDK took before these calls. Same contract as
+    # alerts: a failure here is logged, never an ingest error.
+    if prepared.decisions:
+        try:
+            async with db.begin_nested():
+                await GuardrailService(db).record_decisions(
+                    project.id, prepared.decisions, project
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Recording limit decisions failed for project %s: %s", project.id, exc)
 
     # Record newly crossed thresholds for this month (deduplicated).
     # Fan-out to in-app notifications + email for owners/admins.

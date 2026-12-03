@@ -375,7 +375,7 @@ Same parsing, sanity bounds and change tracking as the network sync.
 | `401` | API key rejected | Check the key |
 | `403` | Key not valid for this `project_id` | `project_id` must be the project **UUID**, not its name |
 | `422` | Batch malformed, or empty of both events and outcomes | Check the payload shape |
-| `429` | Rate limited, or the project's budget hard cap was reached | Back off; if persistent, check budget settings |
+| `429` | Rate limited | Back off and retry |
 | `5xx` | Transient | Retry with backoff; use `event_id` to stay idempotent |
 
 ---
