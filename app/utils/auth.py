@@ -9,7 +9,7 @@ to eliminate duplication across route modules.
 
 import hashlib
 import secrets
-from fastapi import HTTPException, Security, Depends, Query, status
+from fastapi import HTTPException, Security, Depends, Query, Request, status
 from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, Tuple
@@ -45,6 +45,36 @@ def generate_secure_api_key() -> Tuple[str, str]:
     plaintext_key = f"sk_{random_part}"
     hashed_key = hash_api_key(plaintext_key)
     return plaintext_key, hashed_key
+
+
+# Paths an account past its confirmation deadline can still reach: everything
+# it needs to confirm, sign out, or manage its session and password.
+_ALWAYS_ALLOWED_PREFIXES = ("/v1/auth/",)
+
+
+async def enforce_email_confirmation(
+    db: AsyncSession, user: User, path: str
+) -> None:
+    """Refuse dashboard access once an unconfirmed account passes its deadline.
+
+    The deadline comes from the admin's verification policy (off by default).
+    Only signed-in dashboard traffic is affected: SDK requests authenticate
+    with project API keys and never reach this, so a customer's agents keep
+    reporting while the account owner confirms.
+    """
+    if user.email_verified or user.is_superuser:
+        return
+    if path.startswith(_ALWAYS_ALLOWED_PREFIXES):
+        return
+    from ..services.outreach_service import RESTRICTED_DETAIL, verification_state
+
+    _, restricted = await verification_state(db, user)
+    if restricted:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=RESTRICTED_DETAIL,
+            headers={"X-AgentCost-Verification": "required"},
+        )
 
 
 # API Key in header
@@ -120,6 +150,7 @@ async def _resolve_project_access(
     project_id: Optional[str],
     api_key: Optional[str],
     db: AsyncSession,
+    path: str = "",
 ) -> Project:
     """Shared dual-auth resolution logic — see validate_project_access."""
     # Path 1: SDK API key. sk_ prefix lets us distinguish reliably from JWTs.
@@ -151,6 +182,7 @@ async def _resolve_project_access(
                 detail="Invalid or expired token.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        await enforce_email_confirmation(db, user, path)
 
         permission_service = PermissionService(db)
         try:
@@ -188,6 +220,7 @@ async def _resolve_project_access(
 
 
 async def validate_project_access(
+    request: Request,
     project_id: Optional[str] = Query(
         None,
         description=(
@@ -216,11 +249,12 @@ async def validate_project_access(
        ``project_id`` must be provided and the caller must have
        ``VIEW_PROJECT`` permission on that project.
     """
-    return await _resolve_project_access(project_id, api_key, db)
+    return await _resolve_project_access(project_id, api_key, db, request.url.path)
 
 
 async def validate_project_access_for_path_id(
     project_id: str,  # resolved from the route's path parameter
+    request: Request,
     api_key: Optional[str] = Depends(get_api_key),
     db: AsyncSession = Depends(get_db),
 ) -> Project:
@@ -230,12 +264,13 @@ async def validate_project_access_for_path_id(
     rules as :func:`validate_project_access`; project_id is read from the
     path instead of a query parameter.
     """
-    return await _resolve_project_access(project_id, api_key, db)
+    return await _resolve_project_access(project_id, api_key, db, request.url.path)
 
 
 # Shared JWT user dependencies
 
 async def get_required_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -255,6 +290,7 @@ async def get_required_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    await enforce_email_confirmation(db, user, request.url.path)
     return user
 
 

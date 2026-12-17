@@ -663,6 +663,9 @@ async def get_me(
     if should_update:
         user.last_active_at = now
         await db.commit()
+
+    from ..services.outreach_service import verification_state
+    deadline, restricted = await verification_state(db, user)
     
     return UserResponse(
         id=user.id,
@@ -674,6 +677,8 @@ async def get_me(
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         auth_provider=getattr(user, 'auth_provider', 'email'),
+        verification_deadline=deadline,
+        verification_required=restricted,
     )
 
 

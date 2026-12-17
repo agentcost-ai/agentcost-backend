@@ -52,6 +52,7 @@ async def list_users(
     search: Optional[str] = Query(None, description="Search by email or name"),
     is_active: Optional[bool] = Query(None),
     is_superuser: Optional[bool] = Query(None),
+    email_verified: Optional[bool] = Query(None),
     include_deleted: bool = Query(False, description="Include soft-deleted users"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -77,6 +78,8 @@ async def list_users(
         query = query.where(User.is_active == is_active)
     if is_superuser is not None:
         query = query.where(User.is_superuser == is_superuser)
+    if email_verified is not None:
+        query = query.where(User.email_verified == email_verified)
 
     count_query = select(func.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar() or 0
@@ -105,6 +108,7 @@ async def list_users(
                 "last_active_at": u.last_active_at.isoformat() if u.last_active_at else None,
                 "is_deleted": u.is_deleted,
                 "deleted_at": u.deleted_at.isoformat() if u.deleted_at else None,
+                "product_emails_opted_out": u.product_emails_opted_out_at is not None,
             }
             for u in users
         ],

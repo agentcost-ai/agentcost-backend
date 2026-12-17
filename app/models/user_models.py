@@ -43,7 +43,12 @@ class User(Base):
     email_verified = Column(Boolean, default=False)
     email_verification_token = Column(String(255), nullable=True)
     email_verification_sent_at = Column(DateTime(timezone=True), nullable=True)
-    
+    # Admin-set confirmation deadline; overrides the policy's grace period.
+    verification_deadline_override = Column(DateTime(timezone=True), nullable=True)
+    # Set when the user unsubscribes from product emails (onboarding,
+    # check-ins, re-engagement). Account and security email is unaffected.
+    product_emails_opted_out_at = Column(DateTime(timezone=True), nullable=True)
+
     password_reset_token = Column(String(255), nullable=True)
     password_reset_expires = Column(DateTime(timezone=True), nullable=True)
     

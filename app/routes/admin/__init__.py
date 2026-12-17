@@ -15,6 +15,7 @@ mounted at /v1/admin.  Each sub-module owns one domain:
   feedback.py   -- feedback triage and response
   audit_log.py  -- immutable admin action trail
   demo.py       -- demo mode usage and conversion analytics
+  outreach.py   -- email verification policy and lifecycle emails
 """
 
 from fastapi import APIRouter
@@ -30,6 +31,7 @@ from .analytics import router as analytics_router
 from .incidents import router as incidents_router
 from .feedback import router as feedback_router
 from .audit_log import router as audit_log_router
+from .outreach import router as outreach_router
 
 router = APIRouter(prefix="/v1/admin", tags=["Admin"])
 
@@ -44,3 +46,4 @@ router.include_router(incidents_router)
 router.include_router(feedback_router)
 router.include_router(audit_log_router)
 router.include_router(demo_router)
+router.include_router(outreach_router)

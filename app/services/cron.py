@@ -210,6 +210,13 @@ async def price_watch_digest(db: AsyncSession) -> int:
     return await run_price_watch_digest(db)
 
 
+async def lifecycle_emails(db: AsyncSession) -> int:
+    """Send the automatic lifecycle emails that are due (all off by default)."""
+    from .outreach_service import run_automatic
+
+    return await run_automatic(db)
+
+
 async def cron_loop():
     """
     Background task that runs periodic jobs.
@@ -223,7 +230,7 @@ async def cron_loop():
             # failing job cannot stop the others from running.
             # The digest runs after the sync so a fresh price goes out the
             # same hour; it only emails when something actually changed.
-            for job in (purge_expired_soft_deletes, sync_pricing_if_due, price_watch_digest):
+            for job in (purge_expired_soft_deletes, sync_pricing_if_due, price_watch_digest, lifecycle_emails):
                 try:
                     async for db in get_db_session():
                         await job(db)

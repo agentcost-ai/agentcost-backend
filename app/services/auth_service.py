@@ -971,6 +971,8 @@ class AuthService:
         )
         
         expires_in = int((access_expires - datetime.now(timezone.utc)).total_seconds())
+        from .outreach_service import verification_state
+        deadline, restricted = await verification_state(self.db, user)
         
         return TokenResponse(
             access_token=access_token,
@@ -986,6 +988,8 @@ class AuthService:
                 is_active=user.is_active,
                 created_at=user.created_at,
                 last_login_at=user.last_login_at,
+                verification_deadline=deadline,
+                verification_required=restricted,
             )
         )
     

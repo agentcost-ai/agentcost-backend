@@ -40,7 +40,14 @@ FRONTEND_URL = settings.frontend_url
 # ---------------------------------------------------------------------------
 
 
-def _send(to: str | list[str], subject: str, html: str) -> bool:
+def _send(
+    to: str | list[str],
+    subject: str,
+    html: str,
+    *,
+    reply_to: Optional[str] = None,
+    headers: Optional[dict[str, str]] = None,
+) -> bool:
     """Low-level send wrapper used by every public function."""
     if not resend.api_key:
         print(f"[EMAIL] RESEND_API_KEY not set - skipping email to {to}")
@@ -54,6 +61,10 @@ def _send(to: str | list[str], subject: str, html: str) -> bool:
             "subject": subject,
             "html": html,
         }
+        if reply_to:
+            params["reply_to"] = reply_to
+        if headers:
+            params["headers"] = headers
 
         response = resend.Emails.send(params)
 
@@ -68,9 +79,30 @@ def _send(to: str | list[str], subject: str, html: str) -> bool:
         return False
 
 
-async def _send_async(to: str | list[str], subject: str, html: str) -> bool:
+async def _send_async(
+    to: str | list[str],
+    subject: str,
+    html: str,
+    *,
+    reply_to: Optional[str] = None,
+    headers: Optional[dict[str, str]] = None,
+) -> bool:
     """Async wrapper that runs the blocking _send in a thread executor."""
-    return await asyncio.to_thread(_send, to, subject, html)
+    return await asyncio.to_thread(
+        _send, to, subject, html, reply_to=reply_to, headers=headers
+    )
+
+
+async def send_lifecycle_email(
+    email: str,
+    subject: str,
+    html: str,
+    *,
+    reply_to: Optional[str] = None,
+    headers: Optional[dict[str, str]] = None,
+) -> bool:
+    """Send an already-rendered lifecycle email (see outreach_service)."""
+    return await _send_async(email, subject, html, reply_to=reply_to, headers=headers)
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +118,7 @@ async def send_verification_email(
     """Send email verification link to user."""
     verification_link = f"{FRONTEND_URL}/auth/verify-email?token={token}"
     html = get_verification_email_html(name, verification_link)
-    return await _send_async(email, "Verify your AgentCost account", html)
+    return await _send_async(email, "Confirm your email address for AgentCost", html)
 
 
 async def send_password_reset_email(

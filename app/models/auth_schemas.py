@@ -89,6 +89,10 @@ class UserResponse(BaseModel):
     created_at: datetime
     last_login_at: Optional[datetime] = None
     auth_provider: str = "email"
+    # Set while the admin's verification policy gives this unconfirmed account
+    # a deadline; verification_required is true once it has passed.
+    verification_deadline: Optional[datetime] = None
+    verification_required: bool = False
     # user_number and milestone_badge are deliberately absent: signup order
     # is visible to admins only (routes/admin/users.py), never to the user.
     

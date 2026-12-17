@@ -35,6 +35,7 @@ from .routes.members import router as members_router
 from .routes.admin import router as admin_router
 from .routes.demo import router as demo_router
 from .routes.price_watch import router as price_watch_router
+from .routes.email_preferences import router as email_preferences_router
 from .models.schemas import HealthResponse
 from .utils.errors import (
     ErrorEnvelopeMiddleware,
@@ -159,6 +160,10 @@ OPENAPI_TAGS = [
     {"name": "Docs", "description": (
         "Anonymous \"Was this page helpful?\" votes from the public documentation. "
         "No credentials; the vote carries a page path and a yes/no, nothing else."
+    )},
+    {"name": "Email preferences", "description": (
+        "Signed links from product emails that let a recipient unsubscribe "
+        "or resubscribe without signing in. Account email is unaffected."
     )},
     {"name": "Price alerts", "description": (
         "Public email alerts for model price changes and retirements. No credentials; "
@@ -341,6 +346,7 @@ app.include_router(metrics_router)
 app.include_router(guardrails_router)
 app.include_router(docs_feedback_router)
 app.include_router(price_watch_router)
+app.include_router(email_preferences_router)
 app.include_router(admin_router)
 app.include_router(demo_router)
 

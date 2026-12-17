@@ -24,6 +24,7 @@ from .db_models import (
     FeedbackEvent,
 )
 from .user_models import User, UserSession, ProjectMember, UserRole
+from .outreach_models import OutreachSettings, OutreachCampaign, OutreachSend  # noqa: F401 -- registers tables
 from .schemas import (
     EventCreate,
     EventBatchRequest,

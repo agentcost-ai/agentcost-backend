@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     resend_sender_name: str = "AgentCost"
     frontend_url: str = "http://localhost:3000"
     feedback_admin_email: str = ""
+    # Public base URL of this API (e.g. https://api.agentcost.tech). Used for
+    # the one-click unsubscribe header Gmail and Yahoo expect on product
+    # email; without it, emails link to the unsubscribe page instead.
+    public_api_url: str = ""
     
     # Attachment storage
     # Directory for uploaded files. Use an absolute path outside the project

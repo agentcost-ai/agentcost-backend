@@ -288,6 +288,9 @@ _DESIRED_COLUMNS = {
         "github_id":      {"type": "VARCHAR(255)"},
         "is_deleted":     {"type": "BOOLEAN", "default": "false", "nullable": False},
         "deleted_at":     {"type": "TIMESTAMP"},
+        # Lifecycle emails: admin deadline extension and product-email opt-out.
+        "verification_deadline_override": {"type": "TIMESTAMP"},
+        "product_emails_opted_out_at":    {"type": "TIMESTAMP"},
     },
     "feedback": {
         "metadata":        {"type": "JSON"},
