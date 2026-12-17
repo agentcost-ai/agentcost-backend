@@ -343,3 +343,44 @@ async def test_emails_that_invite_replies_need_a_reply_to_address(client, test_s
     )
     r = await client.post("/v1/admin/outreach/send", json=payload, headers=h)
     assert r.status_code == 200 and len(r.json()["sent"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_sender_is_configurable_on_the_verified_domain(
+    client, test_session, admin, sent_emails, monkeypatch
+):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "resend_sender_email", "noreply@agentcost.example")
+    h = _bearer(admin)
+
+    r = await client.put(
+        "/v1/admin/outreach/settings", json={"from_email": "team@elsewhere.example"}, headers=h
+    )
+    assert r.status_code == 422 and "agentcost.example" in r.text
+
+    r = await client.put(
+        "/v1/admin/outreach/settings",
+        json={"from_email": "Team@AgentCost.example", "from_name": "AgentCost Team"},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.json()["from_email"] == "team@agentcost.example"
+
+    user = await _make_user(test_session, "fresh@corp.example")
+    await client.post(
+        "/v1/admin/outreach/send",
+        json={"kind": "verify_reminder", "subject": "Confirm", "body": "Hi", "user_ids": [user.id]},
+        headers=h,
+    )
+    assert sent_emails[-1]["from"] == "AgentCost Team <team@agentcost.example>"
+
+    # Clearing returns lifecycle email to the system sender.
+    await client.put("/v1/admin/outreach/settings", json={"clear_from": True}, headers=h)
+    await client.post(
+        "/v1/admin/outreach/send",
+        json={"kind": "verify_reminder", "subject": "Confirm", "body": "Hi", "user_ids": [user.id]},
+        headers=h,
+    )
+    from app.services.email_service import SENDER_EMAIL, SENDER_NAME
+
+    assert sent_emails[-1]["from"] == f"{SENDER_NAME} <{SENDER_EMAIL}>"

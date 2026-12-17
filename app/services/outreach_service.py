@@ -358,6 +358,31 @@ def _unsubscribe_headers(user_id: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Sender
+# ---------------------------------------------------------------------------
+
+
+def sending_domain() -> str:
+    """The domain verified with Resend, taken from the system sender."""
+    return get_settings().resend_sender_email.rpartition("@")[2].lower()
+
+
+def validate_sender(from_email: str) -> None:
+    """A lifecycle sender must be on the verified domain, or Resend rejects it."""
+    domain = sending_domain()
+    if from_email.rpartition("@")[2].lower() != domain:
+        raise ValueError(f"Use an address on {domain}, the domain verified for sending.")
+
+
+def sender_for(settings: OutreachSettings) -> Optional[str]:
+    """The From value for lifecycle emails, or None for the system sender."""
+    if not settings.from_email:
+        return None
+    name = (settings.from_name or get_settings().resend_sender_name).replace('"', "")
+    return f"{name} <{settings.from_email}>"
+
+
+# ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 
@@ -507,6 +532,7 @@ async def send_one(
         rendered.html,
         reply_to=settings.reply_to_email or None,
         headers=rendered.headers or None,
+        sender=sender_for(settings),
     )
     record.status = "sent" if ok else "failed"
     if ok and kind in VERIFY_KINDS:

@@ -40,7 +40,11 @@ class OutreachSettings(Base):
     # on the spot.
     verification_enforced_since = Column(DateTime(timezone=True), nullable=True)
 
-    # Sending rules for automatic emails.
+    # Sending rules for lifecycle emails. The sender defaults to the
+    # system address (RESEND_SENDER_EMAIL); a friendlier one such as
+    # team@ suits emails that invite replies. Must be on the verified domain.
+    from_name = Column(String(100), nullable=True)
+    from_email = Column(String(320), nullable=True)
     reply_to_email = Column(String(320), nullable=True)
     daily_send_limit = Column(Integer, default=200, nullable=False)
     min_hours_between_emails = Column(Integer, default=48, nullable=False)

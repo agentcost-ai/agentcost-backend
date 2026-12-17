@@ -47,8 +47,13 @@ def _send(
     *,
     reply_to: Optional[str] = None,
     headers: Optional[dict[str, str]] = None,
+    sender: Optional[str] = None,
 ) -> bool:
-    """Low-level send wrapper used by every public function."""
+    """Low-level send wrapper used by every public function.
+
+    ``sender`` is a full From value ("Name <address>"); the system sender
+    is used when it is omitted.
+    """
     if not resend.api_key:
         print(f"[EMAIL] RESEND_API_KEY not set - skipping email to {to}")
         return False
@@ -56,7 +61,7 @@ def _send(
     try:
         recipients = [to] if isinstance(to, str) else to
         params = {
-            "from": f"{SENDER_NAME} <{SENDER_EMAIL}>",
+            "from": sender or f"{SENDER_NAME} <{SENDER_EMAIL}>",
             "to": recipients,
             "subject": subject,
             "html": html,
@@ -86,10 +91,11 @@ async def _send_async(
     *,
     reply_to: Optional[str] = None,
     headers: Optional[dict[str, str]] = None,
+    sender: Optional[str] = None,
 ) -> bool:
     """Async wrapper that runs the blocking _send in a thread executor."""
     return await asyncio.to_thread(
-        _send, to, subject, html, reply_to=reply_to, headers=headers
+        _send, to, subject, html, reply_to=reply_to, headers=headers, sender=sender
     )
 
 
@@ -100,9 +106,12 @@ async def send_lifecycle_email(
     *,
     reply_to: Optional[str] = None,
     headers: Optional[dict[str, str]] = None,
+    sender: Optional[str] = None,
 ) -> bool:
     """Send an already-rendered lifecycle email (see outreach_service)."""
-    return await _send_async(email, subject, html, reply_to=reply_to, headers=headers)
+    return await _send_async(
+        email, subject, html, reply_to=reply_to, headers=headers, sender=sender
+    )
 
 
 # ---------------------------------------------------------------------------

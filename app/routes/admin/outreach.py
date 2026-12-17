@@ -76,6 +76,10 @@ def _settings_out(s) -> dict:
         "verification_required": s.verification_required,
         "verification_grace_days": s.verification_grace_days,
         "verification_enforced_since": _iso(s.verification_enforced_since),
+        "from_name": s.from_name,
+        "from_email": s.from_email,
+        "default_from": f"{get_settings().resend_sender_name} <{get_settings().resend_sender_email}>",
+        "sending_domain": svc.sending_domain(),
         "reply_to_email": s.reply_to_email,
         "daily_send_limit": s.daily_send_limit,
         "min_hours_between_emails": s.min_hours_between_emails,
@@ -103,6 +107,9 @@ async def get_outreach(
 class SettingsUpdate(BaseModel):
     verification_required: Optional[bool] = None
     verification_grace_days: Optional[int] = Field(None, ge=1, le=90)
+    from_name: Optional[str] = Field(None, max_length=100)
+    from_email: Optional[EmailStr] = None
+    clear_from: bool = False
     reply_to_email: Optional[EmailStr] = None
     clear_reply_to: bool = False
     daily_send_limit: Optional[int] = Field(None, ge=1, le=5000)
@@ -127,6 +134,17 @@ async def update_settings(
         s.verification_enforced_since = datetime.now(timezone.utc) if body.verification_required else None
     if body.verification_grace_days is not None:
         s.verification_grace_days = body.verification_grace_days
+    if body.clear_from:
+        s.from_email = None
+        s.from_name = None
+    elif body.from_email is not None:
+        try:
+            svc.validate_sender(str(body.from_email))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        s.from_email = str(body.from_email).lower()
+    if body.from_name is not None and not body.clear_from:
+        s.from_name = body.from_name.strip() or None
     if body.clear_reply_to:
         s.reply_to_email = None
     elif body.reply_to_email is not None:
@@ -327,6 +345,7 @@ async def send_test(
     ok = await send_lifecycle_email(
         admin.email, f"[Test] {rendered.subject}", rendered.html,
         reply_to=settings.reply_to_email or None,
+        sender=svc.sender_for(settings),
     )
     await db.commit()
     if not ok:

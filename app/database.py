@@ -292,6 +292,11 @@ _DESIRED_COLUMNS = {
         "verification_deadline_override": {"type": "TIMESTAMP"},
         "product_emails_opted_out_at":    {"type": "TIMESTAMP"},
     },
+    "outreach_settings": {
+        # Lifecycle email sender, added after the table first shipped.
+        "from_name":  {"type": "VARCHAR(100)"},
+        "from_email": {"type": "VARCHAR(320)"},
+    },
     "feedback": {
         "metadata":        {"type": "JSON"},
         "attachments":     {"type": "JSON"},
