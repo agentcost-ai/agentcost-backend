@@ -26,6 +26,7 @@ from ..models.user_models import User
 from ..models.db_models import UserMilestone
 from ..config import get_settings
 from ..utils.auth import get_required_user
+from ..utils.rate_limiter import _client_ip
 
 
 router = APIRouter(prefix="/v1/auth", tags=["Authentication"])
@@ -33,24 +34,80 @@ router = APIRouter(prefix="/v1/auth", tags=["Authentication"])
 # Security scheme for JWT bearer token
 security = HTTPBearer(auto_error=False)
 
-# Simple in-memory rate limiter for sensitive endpoints
+# Per-identity limits for sensitive auth endpoints. These sit on top of the
+# global per-IP middleware limit, which is sized for normal API traffic and is
+# far too loose to stop password guessing or using us to mail-bomb an address.
+#
+# In-memory, like RateLimiter's default backend: with several workers each
+# keeps its own counts, so the effective limit is N x the figures below.
 _reset_attempts: dict[str, list[float]] = defaultdict(list)
 _RESET_MAX_ATTEMPTS = 3
 _RESET_WINDOW_SECONDS = 3600  # 1 hour
 
+# Verification mail: same budget as password reset, per address.
+_VERIFY_MAX_ATTEMPTS = 3
+_VERIFY_WINDOW_SECONDS = 3600
 
-def _check_rate_limit(key: str) -> None:
-    """Raise 429 if key has exceeded rate limit within the window."""
+# Failed logins per address. Generous enough for a person who mistypes,
+# tight enough that guessing a password from one address list is hopeless.
+_LOGIN_MAX_FAILURES = 10
+_LOGIN_WINDOW_SECONDS = 900  # 15 minutes
+
+# New accounts per client IP. Leaves room for a team signing up from one
+# office network; stops scripted bulk registration.
+_REGISTER_MAX_PER_IP = 10
+_REGISTER_WINDOW_SECONDS = 3600
+
+
+def _recent(key: str, window: float, now: float) -> list[float]:
+    """Attempts for key still inside the window; forgets the key when none are."""
+    attempts = [t for t in _reset_attempts.get(key, ()) if now - t < window]
+    if attempts:
+        _reset_attempts[key] = attempts
+    else:
+        _reset_attempts.pop(key, None)
+    return attempts
+
+
+def _check_rate_limit(
+    key: str,
+    max_attempts: int = _RESET_MAX_ATTEMPTS,
+    window: float = _RESET_WINDOW_SECONDS,
+) -> None:
+    """Raise 429 if key has exceeded rate limit within the window, else count this attempt."""
     now = time.monotonic()
-    attempts = _reset_attempts[key]
-    # Prune expired entries
-    _reset_attempts[key] = [t for t in attempts if now - t < _RESET_WINDOW_SECONDS]
-    if len(_reset_attempts[key]) >= _RESET_MAX_ATTEMPTS:
+    if len(_recent(key, window, now)) >= max_attempts:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Please try again later.",
         )
     _reset_attempts[key].append(now)
+
+
+def _login_key(email: str) -> str:
+    return f"login:{email.lower().strip()}"
+
+
+def _check_login_allowed(email: str) -> None:
+    """Refuse further attempts on an address that has failed too often.
+
+    Checked before the password is, so a locked address costs no hashing
+    and reveals nothing about whether the password would have matched.
+    """
+    now = time.monotonic()
+    if len(_recent(_login_key(email), _LOGIN_WINDOW_SECONDS, now)) >= _LOGIN_MAX_FAILURES:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed sign-in attempts. Please wait 15 minutes or reset your password.",
+        )
+
+
+def _record_login_failure(email: str) -> None:
+    _reset_attempts[_login_key(email)].append(time.monotonic())
+
+
+def _clear_login_failures(email: str) -> None:
+    _reset_attempts.pop(_login_key(email), None)
 
 
 # ============== Dependencies ==============
@@ -100,6 +157,15 @@ async def register(
     as /login, plus a default project (API key shown ONCE) and whether the
     verification email was actually sent.
     """
+    # Per-IP cap on new accounts. _client_ip, not get_client_info: the latter
+    # trusts the caller-supplied left end of X-Forwarded-For, which would let a
+    # script pick a fresh "IP" for every request.
+    _check_rate_limit(
+        f"register:{_client_ip(request)}",
+        _REGISTER_MAX_PER_IP,
+        _REGISTER_WINDOW_SECONDS,
+    )
+
     # Extract client info for consent audit trail
     device_info, ip_address = get_client_info(request)
     
@@ -473,9 +539,12 @@ async def login(
     - **password**: User's password
     - **remember_me**: If true, session lasts 30 days instead of 7
     """
+    _check_login_allowed(data.email)
+
     user = await auth_service.authenticate_user(data.email, data.password)
     
     if not user:
+        _record_login_failure(data.email)
         # Check if this is a Google-only user trying to log in with password
         google_check = await auth_service.get_user_by_email(data.email)
         if google_check and google_check.auth_provider == "google" and not google_check.password_hash:
@@ -490,6 +559,8 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
+    _clear_login_failures(data.email)
+
     # Soft email verification: unverified users may log in and use the product.
     # The response includes user.email_verified so the frontend can show a
     # "verify your email" banner.
@@ -763,7 +834,15 @@ async def resend_verification(
     Resend email verification link.
     
     For security, always returns 204 even if email doesn't exist.
+    Rate limited to 3 requests per email per hour, so the endpoint cannot be
+    used to flood someone's inbox with mail from our domain.
     """
+    _check_rate_limit(
+        f"verify:{data.email.lower().strip()}",
+        _VERIFY_MAX_ATTEMPTS,
+        _VERIFY_WINDOW_SECONDS,
+    )
+
     user = await auth_service.get_user_by_email(data.email)
     
     if user and not user.email_verified:

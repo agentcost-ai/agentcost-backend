@@ -704,17 +704,14 @@ class AuthService:
             if not user.is_active:
                 raise ValueError("This account has been deactivated. Please contact support.")
             
-            # Link Google to existing email account
+            # Link Google to existing email account. Claim first: it may drop
+            # the password, which decides the provider below.
+            await self._claim_unverified_account(user)
             user.google_id = google_sub
             if user.password_hash:
                 user.auth_provider = "google+email"
             else:
                 user.auth_provider = "google"
-            
-            # Auto-verify email since Google already verified it
-            if not user.email_verified:
-                user.email_verified = True
-                user.email_verification_token = None
             
             # Set avatar from Google if user doesn't have one
             if picture and not user.avatar_url:
@@ -777,14 +774,12 @@ class AuthService:
             # Retry lookup and link Google to the existing account.
             user = await self.get_user_by_email(email)
             if user:
+                await self._claim_unverified_account(user)
                 user.google_id = google_sub
                 if user.password_hash:
                     user.auth_provider = "google+email"
                 else:
                     user.auth_provider = "google"
-                if not user.email_verified:
-                    user.email_verified = True
-                    user.email_verification_token = None
                 if picture and not user.avatar_url:
                     user.avatar_url = picture
                 if name and not user.name:
@@ -859,17 +854,14 @@ class AuthService:
             if not user.is_active:
                 raise ValueError("This account has been deactivated. Please contact support.")
 
-            # Link GitHub to the existing account
+            # Link GitHub to the existing account. Claim first: it may drop
+            # the password, which decides the provider below.
+            await self._claim_unverified_account(user)
             user.github_id = github_id
             if user.password_hash or user.google_id:
                 user.auth_provider = f"{user.auth_provider}+github"
             else:
                 user.auth_provider = "github"
-
-            # Auto-verify email since GitHub already verified it
-            if not user.email_verified:
-                user.email_verified = True
-                user.email_verification_token = None
 
             if avatar and not user.avatar_url:
                 user.avatar_url = avatar
@@ -924,14 +916,12 @@ class AuthService:
             # Retry lookup and link GitHub to the existing account.
             user = await self.get_user_by_email(email)
             if user:
+                await self._claim_unverified_account(user)
                 user.github_id = github_id
                 if user.password_hash or user.google_id:
                     user.auth_provider = f"{user.auth_provider}+github"
                 else:
                     user.auth_provider = "github"
-                if not user.email_verified:
-                    user.email_verified = True
-                    user.email_verification_token = None
                 if avatar and not user.avatar_url:
                     user.avatar_url = avatar
                 if name and not user.name:
@@ -1025,6 +1015,27 @@ class AuthService:
 
         return False
     
+    async def _claim_unverified_account(self, user: User) -> None:
+        """Hand an unverified account to the person an OAuth provider vouched for.
+
+        Google or GitHub has just proved this caller owns the email address.
+        If the account was never verified, nobody had proved that before, so
+        its password may have been set by someone else entirely: register a
+        victim's address, wait for them to "Continue with Google", and the old
+        password would still open their account. Drop that password, any
+        reset in flight, and every session it created. A genuine owner who
+        had simply not verified yet can set a new password through reset.
+        Verified accounts are untouched: their password was set by the owner.
+        """
+        if user.email_verified:
+            return
+        user.password_hash = None
+        user.password_reset_token = None
+        user.password_reset_expires = None
+        user.email_verified = True
+        user.email_verification_token = None
+        await self.logout_all_sessions(user.id)
+
     async def logout_all_sessions(self, user_id: str) -> int:
         """Revoke all sessions for a user"""
         result = await self.db.execute(

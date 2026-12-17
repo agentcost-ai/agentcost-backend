@@ -75,10 +75,16 @@ def reset_rate_limiter():
     unaffected by this.
     """
     from app.utils.rate_limiter import rate_limiter
+    from app.routes import auth as auth_routes
 
+    # The auth routes keep their own per-identity counters (signups per IP,
+    # failed logins per address, mails per address). Every test client shares
+    # one IP, so these would leak across tests exactly like the bucket above.
     rate_limiter._requests.clear()
+    auth_routes._reset_attempts.clear()
     yield
     rate_limiter._requests.clear()
+    auth_routes._reset_attempts.clear()
 
 
 _SENT_EMAILS: list = []

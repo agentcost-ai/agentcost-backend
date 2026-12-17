@@ -141,8 +141,9 @@ async def invite_member(
     If the user has an account, they'll receive an invitation to accept.
     If the user doesn't have an account, they'll receive an email with instructions to register.
     """
-    # Inviting sends email to third parties on the inviter's behalf — the one
-    # action that stays gated on a verified address (login itself is not).
+    # Inviting sends email to third parties on the inviter's behalf, so it is
+    # gated on a verified address (login itself is not; see
+    # _require_verified_for_invitation for the other gated actions).
     if not user.email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -319,6 +320,22 @@ async def get_pending_invitations(
     )
 
 
+def _require_verified_for_invitation(user: User) -> None:
+    """Only the proven owner of an address may act on invitations sent to it.
+
+    An invitation is addressed to an email, not to an account. Signing up is
+    open and unverified accounts may use the product, so without this check
+    anyone could register a pending invitee's address, accept, and read the
+    inviting team's project. Declining is gated too: otherwise the same
+    stranger could silently discard the invitation meant for the real person.
+    """
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verify your email address to respond to project invitations. We've sent a verification link to your inbox.",
+        )
+
+
 @router.post("/{project_id}/invitations/accept")
 async def accept_invitation(
     project_id: str,
@@ -326,8 +343,9 @@ async def accept_invitation(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Accept a project invitation.
+    Accept a project invitation. Requires a verified email address.
     """
+    _require_verified_for_invitation(user)
     member_service = MemberService(db)
     
     membership, error = await member_service.accept_invitation(
@@ -352,8 +370,9 @@ async def decline_invitation(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Decline a project invitation.
+    Decline a project invitation. Requires a verified email address.
     """
+    _require_verified_for_invitation(user)
     member_service = MemberService(db)
     
     success, error = await member_service.decline_invitation(
