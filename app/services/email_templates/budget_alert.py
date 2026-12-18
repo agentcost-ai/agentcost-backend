@@ -1,9 +1,9 @@
-"""Budget threshold / hard-cap notification email."""
+"""Budget threshold and hard-cap notice."""
 
+from datetime import datetime
 from typing import Optional
 
-from ._base import base_wrapper, cta_button, esc
-
+from ._base import DANGER, WARN, button, esc, greeting, heading, layout, panel, para, rows, strong
 
 _CURRENCY_SYMBOLS = {"USD": "$", "INR": "₹"}
 
@@ -14,6 +14,21 @@ def _format_currency(amount: float, currency: str = "USD") -> str:
         return f"{sym}{amount:,.2f}"
     except (TypeError, ValueError):
         return f"{sym}0.00"
+
+
+def _format_period(period_key: str) -> str:
+    """"2026-12" to "December 2026"; anything else is shown as given."""
+    try:
+        return datetime.strptime(period_key, "%Y-%m").strftime("%B %Y")
+    except (TypeError, ValueError):
+        return period_key
+
+
+_MODE_LABELS = {
+    "off": "Tracking only",
+    "warn": "Notify on thresholds",
+    "hard_cap": "Stop calls when budget is reached",
+}
 
 
 def get_budget_alert_email_html(
@@ -29,69 +44,42 @@ def get_budget_alert_email_html(
     recipient_name: Optional[str] = None,
     currency: str = "USD",
 ) -> str:
-    """Render the budget alert HTML email."""
-    safe_project = esc(project_name)
-    safe_period = esc(period_key)
-    safe_name = esc(recipient_name) if recipient_name else None
     mode = (enforcement_mode or "warn").lower()
     is_cap = mode == "hard_cap" and utilization_percent >= 100
+    over = is_cap or utilization_percent >= 100
+    accent = DANGER if over else WARN
 
-    headline = (
-        "Budget hard cap reached"
-        if is_cap
-        else f"You've crossed {threshold_percent:.0f}% of your monthly budget"
+    if is_cap:
+        title = f"{project_name} reached its budget cap"
+        intro = (
+            "This project is set to <strong>Stop calls when budget is reached</strong>, so the "
+            "AgentCost SDKs now refuse new LLM calls, or switch them to your fallback model if "
+            "you chose one, until the month ends or the budget is raised. Usage is still recorded."
+        )
+    else:
+        title = f"{project_name} has used {threshold_percent:.0f}% of its budget"
+        intro = "This is an early notice so you can act before spend goes further."
+
+    figures = rows(
+        [
+            ("Spent this month", esc(_format_currency(spent_amount, currency))),
+            ("Monthly budget", esc(_format_currency(budget_amount, currency))),
+            ("Used", f'<span style="color: {accent};">{utilization_percent:.1f}%</span>'),
+            ("Mode", esc(_MODE_LABELS.get(mode, mode))),
+        ]
     )
-    intro = (
-        "Event ingestion for this project has been paused for the remainder of the month "
-        "because the hard-cap enforcement mode is enabled."
-        if is_cap
-        else "This is an early warning so you can react before spend escalates."
+
+    content = (
+        heading(title)
+        + greeting(recipient_name)
+        + para(f"Project {strong(project_name)}, {esc(_format_period(period_key))} (UTC).")
+        + para(intro)
+        + panel(figures)
+        + button(dashboard_link, "Review budget")
     )
-
-    accent = "#f87171" if is_cap or utilization_percent >= 100 else "#fbbf24"
-    salutation = f"Hi {safe_name}," if safe_name else "Hi,"
-
-    body = f"""\
-    <tr>
-        <td style="padding: 32px 40px;">
-            <p style="margin: 0 0 16px 0; font-size: 15px; color: #d4d4d8;">{salutation}</p>
-            <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: {accent};">
-                {esc(headline)}
-            </h2>
-            <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">
-                Project <strong style="color: #ffffff;">{safe_project}</strong> &middot; {safe_period} (UTC)
-            </p>
-            <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">
-                {intro}
-            </p>
-            <div style="padding: 16px; border-radius: 10px; background-color: #101014; border: 1px solid #27272a;">
-                <table role="presentation" style="width: 100%; border-collapse: collapse; font-size: 14px;">
-                    <tr>
-                        <td style="padding: 6px 0; color: #71717a;">Month-to-date spend</td>
-                        <td style="padding: 6px 0; text-align: right; color: #ffffff; font-weight: 600;">{_format_currency(spent_amount, currency)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 6px 0; color: #71717a;">Monthly budget</td>
-                        <td style="padding: 6px 0; text-align: right; color: #ffffff; font-weight: 600;">{_format_currency(budget_amount, currency)}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 6px 0; color: #71717a;">Utilization</td>
-                        <td style="padding: 6px 0; text-align: right; color: {accent}; font-weight: 600;">{utilization_percent:.1f}%</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 6px 0; color: #71717a;">Enforcement mode</td>
-                        <td style="padding: 6px 0; text-align: right; color: #ffffff;">{esc(mode)}</td>
-                    </tr>
-                </table>
-            </div>
-            <div style="margin-top: 24px;">
-                {cta_button(dashboard_link, "Review project budget")}
-            </div>
-            <p style="margin: 24px 0 0 0; font-size: 12px; line-height: 1.5; color: #71717a;">
-                You're receiving this because you own or administer this project on AgentCost.
-                Update thresholds or change enforcement mode in <em>Settings &rarr; Budget</em>.
-            </p>
-        </td>
-    </tr>"""
-
-    return base_wrapper(body)
+    return layout(
+        content,
+        preheader=f"{_format_currency(spent_amount, currency)} of {_format_currency(budget_amount, currency)} used ({utilization_percent:.0f}%).",
+        notice="You received this because you own or administer this project. Change "
+        "thresholds or enforcement in Settings &rarr; Budget.",
+    )

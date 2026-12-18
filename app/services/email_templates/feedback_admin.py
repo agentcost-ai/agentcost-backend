@@ -1,6 +1,6 @@
-"""Admin notification for new feedback submissions."""
+"""Internal notice of new feedback, sent to the AgentCost admin address."""
 
-from ._base import base_wrapper, cta_button, esc
+from ._base import button, esc, heading, layout, panel, rows
 
 
 def get_feedback_admin_email_html(
@@ -10,27 +10,13 @@ def get_feedback_admin_email_html(
     submitted_by: str,
     link: str,
 ) -> str:
-    safe_type = esc(feedback_type)
-    safe_title = esc(title)
-    safe_desc = esc(description)
-    safe_by = esc(submitted_by)
-
-    body = f"""\
-    <tr>
-        <td style="padding: 32px 40px;">
-            <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: #ffffff;">New feedback submitted</h2>
-            <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">
-                Type: <strong style="color: #ffffff;">{safe_type}</strong><br>
-                Submitted by: <strong style="color: #ffffff;">{safe_by}</strong>
-            </p>
-            <div style="padding: 16px; border-radius: 10px; background-color: #101014; border: 1px solid #27272a;">
-                <p style="margin: 0 0 10px 0; font-size: 15px; font-weight: 600; color: #ffffff;">{safe_title}</p>
-                <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">{safe_desc}</p>
-            </div>
-            <div style="margin-top: 24px;">
-                {cta_button(link, "Review feedback")}
-            </div>
-        </td>
-    </tr>"""
-
-    return base_wrapper(body)
+    content = (
+        heading("New feedback")
+        + panel(rows([("Type", esc(feedback_type)), ("From", esc(submitted_by))]))
+        + panel(
+            f'<p class="ac-ink" style="margin: 0 0 6px 0; font-size: 15px; line-height: 24px; font-weight: 600; color: #09090b;">{esc(title)}</p>'
+            + f'<p class="ac-text" style="margin: 0; font-size: 15px; line-height: 24px; color: #3f3f46;">{esc(description).replace(chr(10), "<br>")}</p>'
+        )
+        + button(link, "Review feedback")
+    )
+    return layout(content, preheader=f"{feedback_type}: {title}")

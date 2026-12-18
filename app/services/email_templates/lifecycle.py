@@ -8,25 +8,33 @@ URLs become links, so the admin never has to write HTML.
 import re
 from typing import Optional
 
-from ._base import base_wrapper, cta_button, esc
+from ._base import LINK, MUTED, button, esc, layout, para, sign_off
 
 _URL = re.compile(r"https?://[^\s<]+[^\s<.,;:!?)\]'\"]")
 
-_P = 'style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.65; color: #a1a1aa;"'
-_LINK = 'style="color: #ffffff; text-decoration: underline;"'
-_FINE = 'style="margin: 0; font-size: 12px; line-height: 1.6; color: #71717a;"'
-
 
 def _linkify(escaped: str) -> str:
-    return _URL.sub(lambda m: f'<a href="{m.group(0)}" {_LINK}>{m.group(0)}</a>', escaped)
+    return _URL.sub(
+        lambda m: f'<a class="ac-link" href="{m.group(0)}" style="color: {LINK}; text-decoration: underline;">{m.group(0)}</a>',
+        escaped,
+    )
 
 
 def render_paragraphs(text: str) -> str:
     """Plain text to escaped HTML paragraphs."""
     blocks = [b.strip() for b in re.split(r"\n\s*\n", text.strip()) if b.strip()]
     return "\n".join(
-        f"<p {_P}>{_linkify(esc(block)).replace(chr(10), '<br>')}</p>" for block in blocks
+        para(_linkify(esc(block)).replace("\n", "<br>"), last=i == len(blocks) - 1)
+        for i, block in enumerate(blocks)
     )
+
+
+def _preview(text: str) -> str:
+    """First sentence after the greeting, for the inbox preview line."""
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    if len(lines) > 1 and len(lines[0]) < 40 and lines[0].endswith(","):
+        lines = lines[1:]
+    return " ".join(lines)[:140]
 
 
 def get_lifecycle_email_html(
@@ -43,28 +51,14 @@ def get_lifecycle_email_html(
     and, for product email, by law in most markets). ``unsubscribe_url`` is
     given for product email only; account email has no opt-out.
     """
-    cta = ""
-    if cta_label and cta_url:
-        cta = f'<div style="margin: 12px 0 8px 0;">{cta_button(cta_url, cta_label)}</div>'
+    cta = button(cta_url, cta_label, top=24) if cta_label and cta_url else ""
 
-    fine_print = esc(reason)
+    notice = esc(reason)
     if unsubscribe_url:
-        fine_print += (
-            f' <a href="{esc(unsubscribe_url)}" style="color: #a1a1aa; text-decoration: underline;">'
+        notice += (
+            f' <a href="{esc(unsubscribe_url)}" style="color: {MUTED}; text-decoration: underline;">'
             "Unsubscribe from product emails</a>."
         )
 
-    content = f"""\
-    <tr>
-        <td style="padding: 40px 40px 32px 40px;">
-            {render_paragraphs(body)}
-            {cta}
-            <p style="margin: 28px 0 0 0; font-size: 15px; line-height: 1.65; color: #a1a1aa;">The AgentCost team</p>
-        </td>
-    </tr>
-    <tr>
-        <td style="padding: 0 40px 28px 40px;">
-            <p {_FINE}>{fine_print}</p>
-        </td>
-    </tr>"""
-    return base_wrapper(content)
+    content = render_paragraphs(body) + cta + sign_off()
+    return layout(content, preheader=_preview(body), notice=notice)

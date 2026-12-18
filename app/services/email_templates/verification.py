@@ -1,23 +1,26 @@
-"""Email verification template."""
+"""Email confirmation."""
 
 from typing import Optional
-from ._base import base_wrapper, cta_button, esc
+
+from ._base import button, greeting, heading, layout, link_fallback, note, para
 
 
 def get_verification_email_html(name: Optional[str], verification_link: str) -> str:
-    display_name = esc(name) if name else "there"
-
-    body = f"""\
-    <tr>
-        <td style="padding: 40px;">
-            <h2 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 600; color: #ffffff;">Confirm your email address</h2>
-            <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #a1a1aa;">Hey {display_name},</p>
-            <p style="margin: 0 0 32px 0; font-size: 15px; line-height: 1.6; color: #a1a1aa;">Thanks for creating an AgentCost account. Please confirm that this is your email address, so you can accept invitations from your team and receive account notices such as budget alerts.</p>
-            {cta_button(verification_link, "Confirm email address")}
-            <p style="margin: 32px 0 0 0; font-size: 13px; line-height: 1.6; color: #71717a;">If the button doesn&rsquo;t work, copy and paste this link into your browser:</p>
-            <p style="margin: 8px 0 0 0; font-size: 13px; word-break: break-all; color: #a1a1aa;">{esc(verification_link)}</p>
-            <p style="margin: 32px 0 0 0; font-size: 13px; line-height: 1.6; color: #71717a;">Only the most recent confirmation link works. If you didn&rsquo;t create an AgentCost account, you can safely ignore this email.</p>
-        </td>
-    </tr>"""
-
-    return base_wrapper(body)
+    content = (
+        heading("Confirm your email address")
+        + greeting(name)
+        + para(
+            "Thanks for creating an AgentCost account. Please confirm this is your email "
+            "address so you can accept invitations from your team and receive account "
+            "notices such as budget alerts."
+        )
+        + button(verification_link, "Confirm email address")
+        + link_fallback(verification_link)
+        + note("Only the most recent confirmation link works.")
+    )
+    return layout(
+        content,
+        preheader="Confirm your email address to finish setting up your account.",
+        notice="You received this because this address was used to create an AgentCost "
+        "account. If that wasn&rsquo;t you, you can ignore this email.",
+    )

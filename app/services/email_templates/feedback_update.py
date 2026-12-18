@@ -1,13 +1,14 @@
-"""User notification for feedback status updates."""
+"""Status update on feedback a user submitted."""
 
 from typing import Optional
-from ._base import base_wrapper, cta_button, esc
+
+from ._base import button, esc, greeting, heading, label, layout, panel, para, rows, strong
 
 STATUS_LABELS = {
     "open": "Open",
-    "in_progress": "In Progress",
+    "in_progress": "In progress",
     "completed": "Completed",
-    "rejected": "Rejected",
+    "rejected": "Not planned",
     "duplicate": "Duplicate",
 }
 
@@ -19,32 +20,22 @@ def get_feedback_update_email_html(
     admin_response: Optional[str],
     link: str,
 ) -> str:
-    display_name = esc(name) if name else "there"
-    safe_title = esc(title)
-    safe_status = esc(STATUS_LABELS.get(status, status))
-
-    response_block = ""
+    response = ""
     if admin_response:
-        safe_response = esc(admin_response)
-        response_block = f"""\
-            <div style="margin-top: 20px; padding: 16px; border-radius: 10px; background-color: #101014; border: 1px solid #27272a;">
-                <p style="margin: 0 0 8px 0; font-size: 13px; color: #a1a1aa;">Admin response</p>
-                <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #ffffff;">{safe_response}</p>
-            </div>"""
-
-    body = f"""\
-    <tr>
-        <td style="padding: 32px 40px;">
-            <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: #ffffff;">Your feedback has an update</h2>
-            <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">Hey {display_name},</p>
-            <p style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">Status update for:</p>
-            <p style="margin: 0 0 16px 0; font-size: 15px; font-weight: 600; color: #ffffff;">{safe_title}</p>
-            <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">Current status: <strong style="color: #ffffff;">{safe_status}</strong></p>
-            {response_block}
-            <div style="margin-top: 24px;">
-                {cta_button(link, "View request")}
-            </div>
-        </td>
-    </tr>"""
-
-    return base_wrapper(body)
+        response = panel(
+            label("Our response")
+            + f'<p class="ac-text" style="margin: 0; font-size: 15px; line-height: 24px; color: #3f3f46;">{esc(admin_response).replace(chr(10), "<br>")}</p>'
+        )
+    content = (
+        heading("Update on your feedback")
+        + greeting(name)
+        + para(f"There&rsquo;s an update on {strong(title)}.")
+        + panel(rows([("Status", esc(STATUS_LABELS.get(status, status)))]))
+        + response
+        + button(link, "View request")
+    )
+    return layout(
+        content,
+        preheader=f"Status: {STATUS_LABELS.get(status, status)}. {title}",
+        notice="You received this because you sent feedback to AgentCost.",
+    )

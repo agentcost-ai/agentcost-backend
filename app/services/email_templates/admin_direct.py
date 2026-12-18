@@ -1,20 +1,8 @@
-"""
-Admin direct email template.
+"""A message an administrator writes to a user from the admin panel."""
 
-Used when an admin sends a direct message to a user from the dashboard.
-"""
-
-from ._base import base_wrapper, esc
+from ._base import layout
+from .lifecycle import render_paragraphs
 
 
 def get_admin_direct_email_html(body: str) -> str:
-    """Render the admin direct email template."""
-    # Convert newlines to <br> for plain-text bodies
-    formatted = esc(body).replace("\n", "<br>")
-
-    content = f"""
-    <div style="font-size: 14px; line-height: 1.7; color: #d4d4d8;">
-        {formatted}
-    </div>
-    """
-    return base_wrapper(content)
+    return layout(render_paragraphs(body), preheader=body.strip().split("\n", 1)[0][:120])

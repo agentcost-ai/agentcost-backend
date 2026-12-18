@@ -1,7 +1,8 @@
-"""User notification for account deletion schedule."""
+"""Notice that an administrator scheduled the account for deletion."""
 
 from typing import Optional
-from ._base import base_wrapper, cta_button, esc
+
+from ._base import DANGER, button, esc, greeting, heading, label, layout, panel, para, strong
 
 
 def get_account_deletion_email_html(
@@ -11,35 +12,24 @@ def get_account_deletion_email_html(
     expiry_date: str,
     login_link: str,
 ) -> str:
-    """
-    Generate HTML for account deletion notification.
-    """
-    display_name = esc(name) if name else "there"
-    
-    body = f"""\
-    <tr>
-        <td style="padding: 32px 40px;">
-            <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: #ef4444;">Action Required: Account Deletion Scheduled</h2>
-            <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">Hey {display_name},</p>
-            <p style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">
-                Your account <strong>{esc(email)}</strong> has been scheduled for permanent deletion by an administrator.
-            </p>
-            
-            <div style="margin: 24px 0; padding: 16px; border-radius: 10px; background-color: #101014; border: 1px solid #27272a;">
-                <p style="margin: 0 0 8px 0; font-size: 13px; color: #a1a1aa;">Scheduled Deletion Date</p>
-                <p style="margin: 0; font-size: 16px; font-weight: 600; color: #ffffff;">{esc(expiry_date)}</p>
-                <p style="margin: 8px 0 0 0; font-size: 13px; color: #fbbf24;">(in {grace_days} days)</p>
-            </div>
-            
-            <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #a1a1aa;">
-                If you wish to keep your account, simply log in within the next {grace_days} days to reactivate it immediately. 
-                After this period, all your data (projects, events, settings) will be <strong>permanently lost</strong> and cannot be recovered.
-            </p>
-            
-            <div style="margin-top: 24px;">
-                {cta_button(login_link, "Log in to Reactivate Account")}
-            </div>
-        </td>
-    </tr>"""
-
-    return base_wrapper(body)
+    days = f"{grace_days} day{'s' if grace_days != 1 else ''}"
+    content = (
+        heading("Your account is scheduled for deletion")
+        + greeting(name)
+        + para(f"The AgentCost account for {strong(email)} has been scheduled for deletion.")
+        + panel(
+            label("Deletion date")
+            + f'<p class="ac-ink" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: #09090b;">{esc(expiry_date)}</p>'
+            + f'<p style="margin: 2px 0 0 0; font-size: 13px; line-height: 20px; color: {DANGER};">In {days}</p>'
+        )
+        + para(
+            f"To keep your account, sign in within the next {days}. After that date your "
+            "projects, events and settings are permanently deleted and can&rsquo;t be recovered."
+        )
+        + button(login_link, "Sign in to keep your account")
+    )
+    return layout(
+        content,
+        preheader=f"Sign in within {days} to keep your AgentCost account.",
+        notice="You received this because of a change to your AgentCost account.",
+    )
